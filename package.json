@@ -1,0 +1,19 @@
+{
+  "name": "mini-agent-harness",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A minimal, commented AI agent harness demonstrating tool orchestration, verification loops, guardrails, permissions, and observability.",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "test:sample": "node --test workspace/"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.4.0"
+  }
+}
