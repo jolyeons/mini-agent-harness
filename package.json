@@ -1,6 +1,7 @@
 {
   "name": "mini-agent-harness",
   "version": "1.0.0",
+  "license": "MIT",
   "type": "module",
   "description": "A minimal, commented AI agent harness demonstrating tool orchestration, verification loops, guardrails, permissions, and observability.",
   "engines": {
