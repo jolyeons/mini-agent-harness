@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "type": "module",
   "description": "A minimal, commented AI agent harness demonstrating tool orchestration, verification loops, guardrails, permissions, and observability.",
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "demo": "tsc && node dist/src/demo.js",
     "start": "tsx src/index.ts",

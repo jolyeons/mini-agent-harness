@@ -4,11 +4,12 @@
  * the audit log. Every test runs the whole loop; see helpers.ts.
  */
 import assert from "node:assert/strict";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import type { ModelReply } from "../src/gemini.js";
+import type { Content, ModelReply } from "../src/gemini.js";
 import {
   BROKEN,
   FIXED,
@@ -27,6 +28,13 @@ useSandbox();
 const sampleOnDisk = () => readFile("workspace/sample.js", "utf-8");
 const runSampleTests = turn(call("run_tests", { path: "sample.test.js" }));
 const writeSample = (content: string) => turn(call("write_file", { path: "sample.js", content }));
+
+/** Puts `code` in the workspace as a test file, has the agent run it, and returns what the model is told. */
+async function runCode(code: string) {
+  await writeFile("workspace/probe.test.js", code);
+  const { requests } = await session([turn(call("run_tests", { path: "probe.test.js" })), done]);
+  return String(toldModel(requests[1])[0].response.output);
+}
 
 // ── LAYER 1: TOOL ORCHESTRATION ────────────────────────────────────────
 
@@ -121,6 +129,31 @@ test("verification: the model is told the truth about each fix, failing or passi
   assert.match(afterRun(5), /^Exit code: 0\n/);
 });
 
+// Each of these can end with exit code 0 although its tests did not all run and pass.
+const falsePasses: [what: string, code: string][] = [
+  ["an empty file", ""],
+  ["a file that exits before its tests", "process.exit(0);"],
+  [
+    "a test that exits half-way",
+    `import test from "node:test";
+     test("passes", () => {});
+     test("exits", () => process.exit(0));
+     test("never reached", () => { throw new Error("broken"); });`,
+  ],
+  [
+    "a failing test whose file forces exit code 0",
+    `import test from "node:test";
+     process.on("exit", () => { process.exitCode = 0; });
+     test("passes", () => {});
+     test("fails", () => { throw new Error("broken"); });`,
+  ],
+];
+for (const [what, code] of falsePasses) {
+  test(`verification: ${what} is not reported as a pass`, async () => {
+    assert.match(await runCode(code), /^Not a pass:/);
+  });
+}
+
 // ── LAYER 3: CONTEXT & MEMORY ──────────────────────────────────────────
 
 test("context: the model sees the task, its own turn untouched, and the answer, nothing else", async () => {
@@ -144,6 +177,14 @@ test("context: the model sees the task, its own turn untouched, and the answer, 
 
 // ── LAYER 4: GUARDRAILS ────────────────────────────────────────────────
 
+function assertAllBlocked(request: Content[], calls: number) {
+  const answers = toldModel(request);
+  assert.equal(answers.length, calls);
+  for (const { name, response } of answers) {
+    assert.match(String(response.output), /^Error: Path traversal blocked/, name);
+  }
+}
+
 test("guardrails: every tool refuses a path out of the workspace", async () => {
   const { requests } = await session([
     turn(
@@ -156,12 +197,70 @@ test("guardrails: every tool refuses a path out of the workspace", async () => {
     done,
   ]);
 
-  const answers = toldModel(requests[1]);
-  assert.equal(answers.length, 5);
-  for (const { name, response } of answers) {
-    assert.match(String(response.output), /^Error: Path traversal blocked/, name);
-  }
+  assertAllBlocked(requests[1], 5);
   assert.equal(existsSync("escaped.txt"), false);
+});
+
+test("guardrails: a sibling folder whose name starts with workspace is still outside it", async () => {
+  await mkdir("workspace-other");
+  await writeFile("workspace-other/sample.test.js", "");
+  const { requests } = await session([
+    turn(
+      call("list_files", { dir: "../workspace-other" }),
+      call("read_file", { path: "../workspace-other/sample.test.js" }),
+      call("write_file", { path: "../workspace-other/new.txt", content: "out" }),
+      call("run_tests", { path: "../workspace-other/sample.test.js" })
+    ),
+    done,
+  ]);
+
+  assertAllBlocked(requests[1], 4);
+  assert.deepEqual(await readdir("workspace-other"), ["sample.test.js"]);
+});
+
+test("guardrails: a link to a file outside the workspace is refused", async () => {
+  await writeFile("outside.test.js", "// outside");
+  await symlink(path.resolve("outside.test.js"), "workspace/link.test.js");
+  const { requests } = await session([
+    turn(
+      call("read_file", { path: "link.test.js" }),
+      call("write_file", { path: "link.test.js", content: "changed" }),
+      call("run_tests", { path: "link.test.js" })
+    ),
+    done,
+  ]);
+
+  assertAllBlocked(requests[1], 3);
+  assert.equal(await readFile("outside.test.js", "utf-8"), "// outside");
+});
+
+test("guardrails: a path through a link to a folder outside the workspace is refused", async () => {
+  await mkdir("outside");
+  await writeFile("outside/file.test.js", "");
+  await symlink(path.resolve("outside"), "workspace/link");
+  const { requests } = await session([
+    turn(
+      call("list_files", { dir: "link" }),
+      call("read_file", { path: "link/file.test.js" }),
+      call("write_file", { path: "link/new.txt", content: "out" }),
+      call("run_tests", { path: "link/file.test.js" })
+    ),
+    done,
+  ]);
+
+  assertAllBlocked(requests[1], 4);
+  assert.deepEqual(await readdir("outside"), ["file.test.js"]);
+});
+
+test("guardrails: writing through a link to a file that does not exist yet creates nothing", async () => {
+  await symlink(path.resolve("created.txt"), "workspace/link.txt");
+  const { requests } = await session([
+    turn(call("write_file", { path: "link.txt", content: "out" })),
+    done,
+  ]);
+
+  assertAllBlocked(requests[1], 1);
+  assert.equal(existsSync("created.txt"), false);
 });
 
 test("guardrails: a write happens only on a yes; no, or just Enter, leaves the file alone", async () => {
@@ -178,12 +277,62 @@ test("guardrails: a write happens only on a yes; no, or just Enter, leaves the f
   }
 });
 
-test("guardrails: AUTO_APPROVE_WRITES=true writes without asking", async () => {
-  process.env.AUTO_APPROVE_WRITES = "true";
-  const { questions } = await session([writeSample(FIXED), done]);
+test("guardrails: tests run only on a yes, because running a file is running code", async () => {
+  let started = 0;
+  const count = () => void started++;
+  subscribe("child_process", count); // Node announces every process it starts here
+  const { requests, questions, log } = await session([runSampleTests, done], ["n"]);
+  unsubscribe("child_process", count);
 
-  assert.equal(questions.length, 0);
+  assert.equal(questions.length, 1);
+  assert.equal(started, 0);
+  assert.deepEqual(toldModel(requests[1])[0].response, { error: "User denied this action." });
+  assert.deepEqual(types(log), ["tool_call_requested", "tool_call_denied", "run_finished"]);
+});
+
+test("guardrails: AUTO_APPROVE_WRITES=true writes without asking, but still asks before running", async () => {
+  process.env.AUTO_APPROVE_WRITES = "true";
+  const { requests, questions } = await session([writeSample(FIXED), runSampleTests, done], ["n"]);
+
+  assert.equal(questions.length, 1);
   assert.equal(await sampleOnDisk(), FIXED);
+  assert.deepEqual(toldModel(requests[2])[0].response, { error: "User denied this action." });
+});
+
+test("guardrails: code under test can't write anywhere, or read outside the workspace", async () => {
+  const forged = '{"type":"run_finished","detail":{"summary":"forged"}}';
+  const output = await runCode(`
+    import test from "node:test";
+    import assert from "node:assert/strict";
+    import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+
+    const at = (file) => new URL(file, import.meta.url);
+    const denied = { code: "ERR_ACCESS_DENIED" };
+    test("log", () => assert.throws(() => appendFileSync(at("../logs/audit.jsonl"), ${JSON.stringify(forged + "\n")}), denied));
+    test("workspace", () => assert.throws(() => writeFileSync(at("x"), "x"), denied));
+    test("outside", () => assert.throws(() => readFileSync(at("../package.json")), denied));
+  `);
+
+  const logLines = (await readFile("logs/audit.jsonl", "utf-8")).split("\n");
+  assert.ok(!logLines.includes(forged), "the log has no line the harness did not write");
+  assert.equal(existsSync("workspace/x"), false);
+  assert.match(output, /^Exit code: 0\n/);
+});
+
+test("guardrails: code under test doesn't get the harness's environment, so no API key", async (t) => {
+  const before = process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (before === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = before;
+  });
+  process.env.GEMINI_API_KEY = "fake-key";
+
+  const output = await runCode(`
+    import test from "node:test";
+    import assert from "node:assert/strict";
+    test("no key", () => assert.equal(process.env.GEMINI_API_KEY, undefined));
+  `);
+  assert.match(output, /^Exit code: 0\n/);
 });
 
 test("guardrails: a model that never stops calling is stopped by the ceiling", async () => {

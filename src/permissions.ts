@@ -1,10 +1,11 @@
-import { ToolCall, READ_ONLY_TOOLS } from "./types.js";
+import { ToolCall, READ_ONLY_TOOLS, WRITE_TOOLS } from "./types.js";
 
 /**
  * ── LAYER 4 (continued): GUARDRAILS / PERMISSIONS ────────────────────────
  * Read-only tools are auto-approved — they can't cause damage. Anything
  * that mutates state (write_file) is gated behind explicit approval,
- * unless AUTO_APPROVE_WRITES is set.
+ * unless AUTO_APPROVE_WRITES is set. Anything else (run_tests) always
+ * asks: it executes code, possibly code the model has just written.
  *
  * This mirrors the real-world pattern Anthropic documented in their
  * Claude Code usage study: new users approve almost everything manually;
@@ -21,7 +22,7 @@ export async function requestApproval(call: ToolCall, ask: Ask): Promise<boolean
     return true;
   }
 
-  if (process.env.AUTO_APPROVE_WRITES === "true") {
+  if (WRITE_TOOLS.includes(call.name) && process.env.AUTO_APPROVE_WRITES === "true") {
     console.log(`  [auto-approved] ${call.name}(${JSON.stringify(call.args).slice(0, 80)}...)`);
     return true;
   }

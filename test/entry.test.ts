@@ -58,6 +58,7 @@ test("demo: offline, a scripted model fails, is refused, tries again and really 
     stdout,
     /Exit code: 1[^]*Path traversal blocked[^]*Approve\?[^]*Exit code: 1[^]*Exit code: 0[^]*^FIXED/m
   );
+  assert.equal(stdout.match(/Approve\?/g)?.length, 5, "asks before each of 2 writes and 3 test runs");
   assert.equal(status, 0);
 
   // The audit log tells the same story.
