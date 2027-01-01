@@ -1,79 +1,123 @@
 # Mini Agent Harness
 
-A deliberately small, heavily-commented agent harness. The point isn't the
-task it performs (fixing one bug) — it's seeing all five harness layers
-in ~250 lines of code you can actually read start to finish, so you can
-speak to them concretely in an interview instead of just naming them.
+A small, commented AI agent harness in TypeScript that you can read from start
+to finish. A language model only ever *asks* for things. Everything around it,
+which checks the request, runs it, limits it and writes down what happened, is
+the harness. This repo shows that part in under 600 lines, comments included.
 
-## Setup
+It is for developers who use coding agents and want to see what sits between
+the model and their files. The agent has one job, fixing one bug in
+`workspace/sample.js`, so that the layers stay easy to see.
+
+**Status:** finished at this scope, on purpose. See [Scope](#scope).
+
+## Try it
+
+You need Node 22.13 or newer. No API key is needed for the demo or the tests.
 
 ```bash
 npm install
+npm run demo   # a full agent run, offline
+npm test       # the harness's own tests, also offline
+```
+
+In the demo the model's words and the approvals are scripted. The loop, the
+approval gate, the test runs and the audit log are the real ones. The scripted
+model gets its first fix wrong, is refused a file outside the sandbox, tries
+again and passes. Shortened output:
+
+```text
+[scripted model] I'll look for settings outside the sandbox.
+  [model is told] read_file: Error: Path traversal blocked: "../.env" resolves outside the sandbox (...)
+
+[scripted model] My first guess is that === is too strict.
+  Agent wants to run: write_file
+  Approve? (y/n): y   <- scripted answer
+
+[scripted model] I'll check that guess.
+  [model is told] run_tests: Exit code: 1
+
+[scripted model] My second guess is that the condition itself is wrong.
+[scripted model] I'll check again.
+  [model is told] run_tests: Exit code: 0
+
+FIXED: the sample's tests pass.
+```
+
+`npm run demo -- --bad-fix` scripts a second wrong fix, and the run ends with
+`NOT FIXED`. The verdict comes from the tests, not from the model.
+
+### With a real model
+
+```bash
 cp .env.example .env
-# Add a free Gemini key from https://aistudio.google.com/apikey to .env
+# Add a Gemini key from https://aistudio.google.com/apikey to .env
 npm start
 ```
 
-You'll be prompted to approve the `write_file` call when the agent tries
-to fix `workspace/sample.js`. Say `y`. Watch it re-run the tests
-afterward to verify its own fix before declaring success.
+The agent asks before it writes a file and before it runs the tests. Answer `y`
+and watch it check its own fix. `npm run test:sample` runs the sample's tests
+yourself; two of the three fail until the bug is fixed. To put the bug back:
 
-Try setting `AUTO_APPROVE_WRITES=true` in `.env` and re-running (after
-resetting the bug — see below) to feel the difference between
-per-action approval and intervention-only oversight.
-
-To reset the bug for another run:
 ```bash
-git checkout workspace/sample.js   # if you've put this in git
-# or just re-flip `=== 0` back to `=== 1` in workspace/sample.js
+git checkout workspace/sample.js
 ```
 
-## The five layers, and where to find them
+## The five layers
 
 | Layer | File | What to look at |
 |---|---|---|
-| **Tool orchestration** | `src/types.ts`, `src/agent.ts` | The model only ever returns a `functionCall`. The harness validates it against a zod schema (`ToolSchemas`) before anything executes — never trusts the API response as already-safe. |
-| **Verification loop** | `src/tools.ts` (`run_tests`) | The agent's own test run result gets fed back into `contents` in `agent.ts`, so a failed fix produces a fresh attempt instead of a false "done." |
-| **Context & memory** | `agent.ts` (`contents` array) | The working memory for the run is deliberately narrow: task + tool exchange only. No repo dump, no unrelated history. |
-| **Guardrails** | `src/tools.ts` (`resolveSafe`), `src/budget.ts`, `src/permissions.ts` | Path-traversal blocking, a hard call-count ceiling, and a read/write permission split. |
-| **Observability** | `src/logger.ts`, `logs/audit.jsonl` | Every requested/approved/denied/executed action is appended as its own line — independent of whatever the model's final summary claims happened. |
+| **Tool orchestration** | `src/types.ts`, `src/agent.ts` | The model only returns a `functionCall`. The harness checks it against a zod schema (`ToolSchemas`) before anything runs, and refuses tools it doesn't know. |
+| **Verification loop** | `src/tools.ts` (`run_tests`) | The real test result goes back to the model, so a failed fix leads to another attempt instead of a false "done". |
+| **Context and memory** | `src/agent.ts` (`contents`) | The model sees the task and its own tool exchange, nothing else. |
+| **Guardrails** | `src/tools.ts`, `src/permissions.ts`, `src/budget.ts` | Paths can't leave `workspace/`, writes and test runs need a yes, tested code runs with reduced rights, and the number of calls is capped. |
+| **Observability** | `src/logger.ts`, `logs/audit.jsonl` | Every requested, approved, denied and executed action gets its own line, whatever the model's summary claims. |
 
-## Things worth actually breaking, to learn faster
+`src/gemini.ts` is the only file that knows which model is on the other end.
 
-- Comment out the `resolveSafe` check and ask the agent to read
-  `../../../etc/passwd` — watch it work, then understand why that's bad.
-- Set `MAX_TOOL_CALLS=2` and watch the budget guardrail cut off a
-  legitimate run — this is the real tension between safety and task
-  completion that harness engineering has to balance.
-- Make `run_tests` always return "all tests passed" regardless of
-  reality, and watch the agent confidently report success on a still-broken
-  fix. This is the clearest possible demo of *why* the verification
-  loop has to check ground truth, not model-reported status.
+## What the guardrails do and don't cover
 
-## Interview talking points this exercise gives you
+Running tests means running code the model may have just written. So:
 
-- **"What's the difference between a model and an agent?"** — Point at
-  `agent.ts`: the model just returns a `functionCall` object; everything
-  that actually *happens* — validation, sandboxing, execution, retry — is
-  harness code you wrote, not the model.
-- **"How do you keep an agent from doing something destructive?"** —
-  `resolveSafe` (can't escape the sandbox), the read/write permission
-  split in `permissions.ts`, and the budget ceiling in `budget.ts`.
-- **"How does an agent know if its own fix worked?"** — The verification
-  loop: `run_tests` output goes back into context, so the model sees its
-  own failure and gets another turn, rather than the harness (or a human)
-  having to check by hand.
-- **"How would you debug a misbehaving agent in production?"** —
-  `logs/audit.jsonl`: an append-only, structured record of every action
-  requested, approved/denied, and its result — independent of the model's
-  self-reported summary.
+- `run_tests` always asks first. `AUTO_APPROVE_WRITES=true` covers writes only.
+- Tested code runs under Node's [permission model](https://nodejs.org/api/permissions.html).
+  Its own attempts to write files, read outside `workspace/` or start other
+  programs are denied, and it isn't given the harness's environment, where your
+  API key is.
+- Exit code 0 isn't enough. The harness also wants a report that every test
+  ran and passed, so an empty test file is not a pass.
+- The tools refuse paths that go through symbolic links.
 
-## Extending it (good next practice steps)
+This limits accidents. It is not a wall against hostile code, and Node says the
+same of its permission model. What gets through:
 
-- Swap `run_tests` for a real test runner in a language you use at work.
-- Add a second tool that requires a *reason* string, and have the harness
-  log the reason alongside the action — a lightweight version of
-  agent-generated audit trails used in real systems.
-- Try the same task with `AUTO_APPROVE_WRITES=true` and a lower
-  `MAX_TOOL_CALLS`, and see how the agent's behavior changes when it has
-  less room to retry after a failed fix.
+- Tested code can use the network, send signals to your other processes
+  (enough to stop the harness, or to open another Node program's debugger),
+  follow links already in `workspace/`, and print a fake test report. There is
+  no time limit on a run.
+- The model may edit the tests as well as the code, and a weaker test is an
+  easy way to pass. Your approval of each write is the check on that, so with
+  `AUTO_APPROVE_WRITES=true` nobody sees it happen. The prompt for a test run
+  shows only the file's path, not its contents.
+
+A harness for untrusted code should run it in a container or virtual machine.
+
+## Things worth breaking
+
+Each of these shows why a layer is there.
+
+- Set `MAX_TOOL_CALLS=2` in `.env` and watch the budget cut off a run that was
+  going well. That is the trade-off between safety and finishing the task.
+- Set `AUTO_APPROVE_WRITES=true` and feel the difference between approving
+  every change and stepping in only when needed.
+- Make `run_tests` always return `Exit code: 0`, then run
+  `npm run demo -- --bad-fix`. The demo now says `FIXED` over a bug that is
+  still there.
+- Remove the checks in `resolveSafe` and run `npm test` to see what gets through.
+
+## Scope
+
+One task, four tools, one model provider. More tools, more providers, streaming
+and a user interface are left out on purpose: they would add code without adding
+a layer. Ideas for your own copy: a second tool that must give a reason, which
+the harness logs, or a test runner for another language.
