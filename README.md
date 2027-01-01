@@ -121,3 +121,7 @@ One task, four tools, one model provider. More tools, more providers, streaming
 and a user interface are left out on purpose: they would add code without adding
 a layer. Ideas for your own copy: a second tool that must give a reason, which
 the harness logs, or a test runner for another language.
+
+## License
+
+[MIT](LICENSE)
