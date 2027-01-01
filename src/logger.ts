@@ -11,13 +11,12 @@ import { AuditEvent } from "./types.js";
  * claims happened in its own final summary.
  */
 
-const LOG_DIR = path.resolve(process.cwd(), "logs");
-const LOG_FILE = path.join(LOG_DIR, "audit.jsonl");
+export const logFile = () => path.resolve(process.cwd(), "logs", "audit.jsonl");
 
 export async function logEvent(event: Omit<AuditEvent, "timestamp">): Promise<void> {
-  await mkdir(LOG_DIR, { recursive: true });
+  await mkdir(path.dirname(logFile()), { recursive: true });
   const full: AuditEvent = { ...event, timestamp: new Date().toISOString() };
-  await appendFile(LOG_FILE, JSON.stringify(full) + "\n", "utf-8");
+  await appendFile(logFile(), JSON.stringify(full) + "\n", "utf-8");
   // Also echo a short line to the console so you can watch the run live.
   console.log(`  [audit] ${full.type}: ${JSON.stringify(full.detail).slice(0, 100)}`);
 }

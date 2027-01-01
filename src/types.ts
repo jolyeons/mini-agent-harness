@@ -38,6 +38,11 @@ export const ToolSchemas: Record<ToolName, z.ZodTypeAny> = {
   run_tests: RunTestsArgs,
 };
 
+// `hasOwn`, because a plain lookup would also find "constructor".
+export function isToolName(name: string): name is ToolName {
+  return Object.hasOwn(ToolSchemas, name);
+}
+
 // Which tools are pure reads (safe to auto-approve) vs. which can change
 // state (subject to the permission gate in permissions.ts).
 export const READ_ONLY_TOOLS: ToolName[] = ["list_files", "read_file", "run_tests"];
@@ -50,6 +55,6 @@ export interface ToolCall {
 
 export interface AuditEvent {
   timestamp: string;
-  type: "tool_call_requested" | "tool_call_approved" | "tool_call_denied" | "tool_call_result" | "budget_exceeded" | "run_finished";
+  type: "tool_call_requested" | "tool_call_approved" | "tool_call_denied" | "tool_call_result" | "budget_exceeded" | "empty_reply" | "run_finished";
   detail: Record<string, unknown>;
 }

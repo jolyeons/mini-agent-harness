@@ -8,13 +8,14 @@ import { ToolCall } from "./types.js";
 // to make sure it can't escape via "../../etc/passwd" style traversal.
 // This is what actually enforces the sandbox — not a prompt instruction
 // telling the model to "stay in the workspace folder."
-const SANDBOX_ROOT = path.resolve(process.cwd(), "workspace");
+const sandboxRoot = () => path.resolve(process.cwd(), "workspace");
 
 function resolveSafe(relativePath: string): string {
-  const resolved = path.resolve(SANDBOX_ROOT, relativePath);
-  if (!resolved.startsWith(SANDBOX_ROOT)) {
+  const root = sandboxRoot();
+  const resolved = path.resolve(root, relativePath);
+  if (!resolved.startsWith(root)) {
     throw new Error(
-      `Path traversal blocked: "${relativePath}" resolves outside the sandbox (${SANDBOX_ROOT}).`
+      `Path traversal blocked: "${relativePath}" resolves outside the sandbox (${root}).`
     );
   }
   return resolved;
@@ -56,7 +57,11 @@ export async function executeTool(call: ToolCall): Promise<string> {
 
 function runNodeTest(filePath: string): Promise<string> {
   return new Promise((resolve) => {
-    const proc = spawn(process.execPath, ["--test", filePath]);
+    // `node --test` marks its children with this variable, and a nested run
+    // that sees it skips every file and exits 0. Without this line the
+    // harness would report a pass whenever it ran inside a test runner.
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    const proc = spawn(process.execPath, ["--test", filePath], { env });
     let output = "";
     proc.stdout.on("data", (d) => (output += d.toString()));
     proc.stderr.on("data", (d) => (output += d.toString()));
