@@ -138,7 +138,7 @@ test("live: with a key, Gemini gets the task and the tools, and its calls go thr
   const { origin, pathname } = new URL(first.url);
   assert.equal(
     origin + pathname,
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
   );
   assert.equal(first.method, "POST");
   assert.ok(JSON.stringify([first.url, first.headers]).includes("test-key"), "the key is sent");

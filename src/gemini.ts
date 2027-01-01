@@ -80,7 +80,7 @@ export const callGemini: Model = async (contents) => {
     throw new Error("GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.");
   }
 
-  const model = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+  const model = process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const res = await fetch(`${url}?key=${apiKey}`, {
     method: "POST",
