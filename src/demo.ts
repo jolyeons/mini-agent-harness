@@ -77,7 +77,7 @@ await runAgent(TASK, scriptedModel, scriptedYes);
 // The demo's own check, made after the model has stopped talking. It calls the
 // tool directly, so nobody is asked: the approval gate is for the model's calls.
 const check = await executeTool({ name: "run_tests", args: { path: "sample.test.js" } });
-const fixed = check.startsWith("Exit code: 0\n");
+const fixed = /^Exit code: 0\b/.test(check);
 console.log(fixed ? "\nFIXED: the sample's tests pass." : "\nNOT FIXED: the sample's tests still fail.");
 console.log(`Audit log: ${logFile()}`);
 process.exitCode = fixed ? 0 : 1;

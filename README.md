@@ -81,16 +81,26 @@ Running tests means running code the model may have just written. So:
 
 - `run_tests` always asks first. `AUTO_APPROVE_WRITES=true` covers writes only.
 - Tested code runs under Node's [permission model](https://nodejs.org/api/permissions.html).
-  It can read `workspace/`, can't write anywhere, can't start other programs,
-  and doesn't get the harness's environment, so it never sees your API key.
+  Its own attempts to write files, read outside `workspace/` or start other
+  programs are denied, and it isn't given the harness's environment, where your
+  API key is.
 - Exit code 0 isn't enough. The harness also wants a report that every test
   ran and passed, so an empty test file is not a pass.
-- Paths through symbolic links are refused.
+- The tools refuse paths that go through symbolic links.
 
 This limits accidents. It is not a wall against hostile code, and Node says the
-same of its permission model. Tested code can still use the network, and could
-print a fake test report. There is no time limit on a test run. A harness for
-untrusted code should run it in a container or a virtual machine.
+same of its permission model. What gets through:
+
+- Tested code can use the network, send signals to your other processes
+  (enough to stop the harness, or to open another Node program's debugger),
+  follow links already in `workspace/`, and print a fake test report. There is
+  no time limit on a run.
+- The model may edit the tests as well as the code, and a weaker test is an
+  easy way to pass. Your approval of each write is the check on that, so with
+  `AUTO_APPROVE_WRITES=true` nobody sees it happen. The prompt for a test run
+  shows only the file's path, not its contents.
+
+A harness for untrusted code should run it in a container or virtual machine.
 
 ## Things worth breaking
 

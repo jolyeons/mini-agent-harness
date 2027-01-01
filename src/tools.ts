@@ -75,13 +75,18 @@ export async function executeTool(call: ToolCall): Promise<string> {
 // passed: \1 makes "pass" equal "tests", so skipped ones don't count.
 const ALL_PASSED = /\n# tests ([1-9]\d*)\n# suites \d+\n# pass \1\n# fail 0\n(# .*\n)*$/;
 
+// Node opens its debugger when it gets this signal, and --permission doesn't
+// stop the code under test from sending it. Through the debugger that code
+// could run anything inside the harness. Having a listener turns this off.
+process.on("SIGUSR1", () => {});
+
 function runNodeTest(filePath: string, root: string): Promise<string> {
   // The model may have written this code, so it can read the workspace and
   // write nothing. It is run directly because `node --test` needs to start
   // a child process, which --permission forbids.
-  // This is not a full sandbox: the code can still use the network, follow
-  // links it finds in the workspace, and print a fake report. That is why
-  // the permission gate asks before every run.
+  // This is not a full sandbox: the code can still use the network, signal
+  // other processes, follow links it finds in the workspace, and print a fake
+  // report. That is why the permission gate asks before every run.
   const args = ["--permission", `--allow-fs-read=${root}`, "--test-reporter=tap", filePath];
 
   return new Promise((resolve, reject) => {

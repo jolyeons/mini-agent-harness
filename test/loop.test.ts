@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { existsSync } from "node:fs";
+import inspector from "node:inspector";
 import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
@@ -146,6 +147,13 @@ const falsePasses: [what: string, code: string][] = [
      process.on("exit", () => { process.exitCode = 0; });
      test("passes", () => {});
      test("fails", () => { throw new Error("broken"); });`,
+  ],
+  ["a file that loads the test runner but has no tests", 'import "node:test";'],
+  [
+    "a skipped test",
+    `import test from "node:test";
+     test("passes", () => {});
+     test.skip("skipped", () => {});`,
   ],
 ];
 for (const [what, code] of falsePasses) {
@@ -331,8 +339,38 @@ test("guardrails: code under test doesn't get the harness's environment, so no A
     import test from "node:test";
     import assert from "node:assert/strict";
     test("no key", () => assert.equal(process.env.GEMINI_API_KEY, undefined));
+    test("nor anything else", () => assert.equal(process.env.PATH, undefined));
   `);
   assert.match(output, /^Exit code: 0\n/);
+});
+
+test("guardrails: code under test can't start other programs", async () => {
+  const output = await runCode(`
+    import test from "node:test";
+    import assert from "node:assert/strict";
+    import { spawnSync } from "node:child_process";
+    const denied = { code: "ERR_ACCESS_DENIED" };
+    test("spawn", () => assert.throws(() => spawnSync(process.execPath, ["-v"]), denied));
+  `);
+  assert.match(output, /^Exit code: 0\n/);
+});
+
+// Through an open debugger, code under test could run anything it likes
+// inside the harness, with the harness's rights and its API key.
+test("guardrails: code under test can't open the harness's debugger with a signal", async () => {
+  const output = await runCode(`
+    import test from "node:test";
+    import { setTimeout } from "node:timers/promises";
+    test("signal", async () => {
+      process.kill(process.ppid, "SIGUSR1");
+      await setTimeout(300); // time for a debugger to open
+    });
+  `);
+  const debuggerUrl = inspector.url();
+  if (debuggerUrl) inspector.close();
+
+  assert.equal(debuggerUrl, undefined);
+  assert.match(output, /^Exit code: 0\n/); // the signal was really sent
 });
 
 test("guardrails: a model that never stops calling is stopped by the ceiling", async () => {
