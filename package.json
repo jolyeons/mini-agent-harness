@@ -5,7 +5,9 @@
   "description": "A minimal, commented AI agent harness demonstrating tool orchestration, verification loops, guardrails, permissions, and observability.",
   "scripts": {
     "start": "tsx src/index.ts",
-    "test:sample": "node --test workspace/"
+    "test": "tsc && node --test dist/test/*.test.js",
+    "test:sample": "node --test workspace/",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "dotenv": "^16.4.5",
