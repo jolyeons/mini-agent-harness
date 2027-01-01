@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import type { ModelReply } from "../src/gemini.js";
 import {
@@ -143,11 +144,12 @@ test("context: the model sees the task, its own turn untouched, and the answer, 
 
 // ── LAYER 4: GUARDRAILS ────────────────────────────────────────────────
 
-test("guardrails: every tool refuses a ../ path out of the workspace", async () => {
+test("guardrails: every tool refuses a path out of the workspace", async () => {
   const { requests } = await session([
     turn(
       call("list_files", { dir: ".." }),
       call("read_file", { path: "../package.json" }),
+      call("read_file", { path: path.resolve("package.json") }), // absolute, no ../ in it
       call("write_file", { path: "../escaped.txt", content: "out" }),
       call("run_tests", { path: "../package.json" })
     ),
@@ -155,7 +157,7 @@ test("guardrails: every tool refuses a ../ path out of the workspace", async () 
   ]);
 
   const answers = toldModel(requests[1]);
-  assert.equal(answers.length, 4);
+  assert.equal(answers.length, 5);
   for (const { name, response } of answers) {
     assert.match(String(response.output), /^Error: Path traversal blocked/, name);
   }

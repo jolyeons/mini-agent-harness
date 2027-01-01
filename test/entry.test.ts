@@ -105,6 +105,15 @@ test("live: without a key, it says what to do and stops", async () => {
   assert.equal(status, 1);
 });
 
+test("live: an error from Gemini stops the run and is shown", async () => {
+  const refuses = 'globalThis.fetch = async () => new Response("quota used up", { status: 429 });';
+  const { status, stderr } = start("index", refuses, [], { GEMINI_API_KEY: "test-key" });
+
+  assert.match(stderr, /Gemini API error 429: quota used up/);
+  assert.ok(!stderr.includes("test-key"), "the key is not in the message");
+  assert.equal(status, 1);
+});
+
 test("live: with a key, Gemini gets the task and the tools, and its calls go through the harness", async () => {
   // Gemini's side: note each request in a file, ask to read a file, then finish.
   const fakeGemini = `${NO_NETWORK}
