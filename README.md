@@ -9,6 +9,21 @@ speak to them concretely in an interview instead of just naming them.
 
 ```bash
 npm install
+npm run demo   # a full agent run, offline: no key, no typing
+npm test       # the harness's own tests, also offline
+```
+
+In the demo the model is a script; the loop, approval gate, test runs and
+audit log are the real ones. It works on a temporary copy of `workspace/`.
+`npm run demo -- --bad-fix` scripts a second wrong fix, and the run ends
+with `NOT FIXED`.
+
+`npm run test:sample` runs the sample's own tests. Two of the three fail
+until the bug in `workspace/sample.js` is fixed.
+
+To run it with a real model:
+
+```bash
 cp .env.example .env
 # Add a free Gemini key from https://aistudio.google.com/apikey to .env
 npm start
